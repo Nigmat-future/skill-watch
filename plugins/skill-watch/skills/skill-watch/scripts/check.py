@@ -12,6 +12,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from provenance import CATALOG, trace
 
 REPO = r"[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*"
 HASH = r"[0-9a-f]{40}"
@@ -25,7 +26,7 @@ def git(root, *args):
     ).strip()
 
 
-def discover(roots, errors, skipped):
+def discover(roots, errors, skipped, copies=None):
     sources = defaultdict(list)
     seen = set()
     for root in roots:
@@ -81,6 +82,8 @@ def discover(roots, errors, skipped):
                     commit = entry.get("commit") or ""
                 else:
                     skipped.append(name)
+                    if copies is not None and entry is None:
+                        copies.append(folder)
                     continue
                 if not re.fullmatch(REPO, repo) or not re.fullmatch(HASH, old or commit):
                     raise ValueError("unsupported repository or tree hash")
@@ -176,7 +179,12 @@ def main():
     parser.add_argument("--root", action="append", type=Path, help="override skill roots, repeatable")
     parser.add_argument("--json", action="store_true", help="include all results and coverage gaps")
     parser.add_argument("--offline", action="store_true", help="preview sources without network access")
+    parser.add_argument("--trace", action="store_true", help="match copies against the public catalog")
+    parser.add_argument("--repo", action="append", help="trace only these owner/repo sources, repeatable")
     args = parser.parse_args()
+    repos = list(dict.fromkeys(args.repo or (CATALOG if args.trace else ())))
+    if any(not re.fullmatch(REPO, r) for r in repos):
+        parser.error("expected GitHub owner/repo")
     home = Path.home()
     roots = args.root or [home / ".agents/skills", Path(os.getenv("CODEX_HOME") or home / ".codex") / "skills",
                            home / ".claude/skills"]
@@ -184,17 +192,30 @@ def main():
     roots = [root.expanduser() for root in roots]
     if args.root:
         errors.extend(f"Missing root: {root.name}" for root in roots if not root.is_dir())
-    sources = discover(roots, errors, skipped)
+    copies = []
+    sources = discover(roots, errors, skipped, copies)
     results = [] if args.offline else check(sources, errors, lru_cache(None)(github))
     report = dict(results=results, skipped=skipped, errors=errors)
+    if repos:
+        report["trace_repos"] = repos
+        if not args.offline:
+            found, unresolved = trace(copies, repos, errors)
+            report["unresolved"] = unresolved
+            for item in found:
+                skipped.remove(item["name"])
+                if item not in results:
+                    results.append(item)
     if args.offline:
         report["sources"] = {r: [e[0] for e in entries] for r, entries in sources.items()}
     if args.json or args.offline:
         print(json.dumps(report, indent=2))
     else:
         print(f"Checked {len(results)} | Skipped {len(skipped)} | Errors {len(errors)}")
+        for item in report.get("unresolved", []):
+            print("unverified ({reason}): {name}".format(**item))
         for item in results:
             if item["status"] != "current":
+                print("inferred " if item.get("evidence") else "", end="")
                 print("{status}: {name}  {url}".format(**item))
         for error in errors:
             print(error, file=sys.stderr)

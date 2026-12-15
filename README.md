@@ -1,8 +1,8 @@
 # Skill Watch
 
-Find out which installed agent skills changed on GitHub. Review the diff before deciding whether to update.
+Check installed agent skills for GitHub updates, even when the original install record is missing. Compare the files locally and review the diff before updating.
 
-**只读检查 Codex、Claude Code 和通用 Agent Skills 的 GitHub 更新。** 支持按技能目录比对、手动登记来源、区分已确认更新和无法判断新旧的差异。不会自动升级。中文说明见下方。
+**只读检查 Codex、Claude Code 和通用 Agent Skills 的 GitHub 更新。** 支持本地文件指纹溯源、按技能目录比对和手动登记来源。不会自动升级。中文说明见下方。
 
 ## Install in Codex
 
@@ -20,8 +20,8 @@ Other agents can copy [the skill folder](plugins/skill-watch/skills/skill-watch)
 ```sh
 git clone https://github.com/Nigmat-future/skill-watch.git
 cd skill-watch
-python -B plugins/skill-watch/skills/skill-watch/scripts/check.py --offline
-python -B plugins/skill-watch/skills/skill-watch/scripts/check.py --json
+python -B plugins/skill-watch/skills/skill-watch/scripts/check.py --offline --trace
+python -B plugins/skill-watch/skills/skill-watch/scripts/check.py --trace --json
 ```
 
 Use `python3` if needed. Omit flags for a brief report. Use `--root PATH` one or more times to replace the default search roots.
@@ -38,7 +38,17 @@ Use `python3` if needed. Omit flags for a brief report. Use `--root PATH` one or
 
 The checker inspects direct, non-hidden children with a `SKILL.md` under `~/.agents/skills`, `$CODEX_HOME/skills` (default `~/.codex/skills`) and `~/.claude/skills`. It follows the GitHub entries in `~/.agents/.skill-lock.json` and standalone Git clones with a GitHub origin. Identical records are merged. A repository-root installation tracks the entire repository, including docs and nested skills. The baseline is the recorded commit or tree. Uncommitted edits, release tags, plugin caches, bundled system skills and private repositories are outside this check.
 
-### Copied skills
+### Trace copied skills
+
+Use `--trace` to compare untracked copies with the [built-in repository catalog](plugins/skill-watch/skills/skill-watch/scripts/provenance.py). Preview the list with `--offline --trace`. For a different set of public repositories, use one or more `--repo owner/repo` flags. This replaces the catalog for tracing. Recorded installations are still checked. Omitting both options skips tracing.
+
+Git downloads temporary bare, blob-filtered history from each candidate's default branch (depth 2,000). There is no checkout. Git may transfer additional objects if a server does not support filtering. The script reads local `SKILL.md` fingerprints first and compares the remaining files only for matching entry points. Files, paths and fingerprints stay local during matching.
+
+- **Inferred** (`evidence: files`) means a unique live path matched the complete file set in a first-parent snapshot. The comparison uses Git blob IDs, allowing local CRLF text to match LF. It ignores executable bits, empty directories, local `.git` and `__pycache__` directories. A match identifies equivalent files, not the original download location or date.
+- **Unresolved** is a subset of skipped copies. The reasons are `partial` (only entry point matches), `historical` (no live matching path), `ambiguous` (multiple sources), or `incomplete` (a repository check failed). Copies with no matching entry point remain skipped. No files are installed or registered.
+- This is a bounded catalog search. Older versions, moved files and edited copies may not match. Linked files, entry points over 4 MiB and candidate folders over 128 MiB are excluded. Matching records are merged across roots. Tracing requires Git and repeats on each invocation.
+
+### Manual sources
 
 If you know the exact source commit of a manually copied skill, save a local `.skill-watch.json` in its skills root. Use the installation folder name as the key. Replace the example with a real public repository, its repository-relative file path and the **original** 40-character Git commit. A clone or existing lock entry takes precedence. Leave unknown sources untracked.
 
@@ -56,7 +66,7 @@ If you know the exact source commit of a manually copied skill, save a local `.s
 
 Installation alone does not schedule background work. Ask an agent with a local scheduler to run this prompt weekly on the machine that holds your skills:
 
-> Run Skill Watch each Monday at 09:00 local time. Report newly observed updates with GitHub links. Group unverified differences separately, flag new check failures, and avoid repeating unchanged findings. Never install updates.
+> Run Skill Watch with --trace --json each Monday at 09:00 local time. Report newly observed updates with GitHub links. Label inferred sources, group unverified differences separately, flag new check failures, and avoid repeating unchanged findings. Never install updates.
 
 The checker stores no history. For deduplication, the scheduler must retain earlier results and compare `repo`, `path`, `status` and `upstream_tree`. The computer must have access to the files and GitHub at run time.
 
@@ -70,6 +80,7 @@ Run the offline checks with `python -B test_check.py`.
 
 1. 按上面的两条 Codex 命令安装，打开新的本地对话，输入「用 Skill Watch 检查技能更新，给出对比链接和未覆盖项」。
 2. 需要定期检查时，告诉支持本地定时任务的助手「每周一上午 9 点用 Skill Watch 检查技能更新，提醒我新增变化和检查失败的项目，不自动升级」。安装插件本身不会创建定时任务。
-3. 手动复制的技能可在技能根目录的 `.skill-watch.json` 登记。请填安装时的真实提交，不能用最新版本代替。无法追溯来源的技能会跳过。
-4. `update` 表示已确认上游领先且目录有变动。`different` 表示存在差异，新旧关系待核实。`current` 仅代表安装记录与上游一致。检查不会覆盖本地改动。
-5. 首次使用可先运行 `--offline` 预览来源。联网检查会向 GitHub 发送仓库名和提交标识，不上传技能文件。请勿在不愿披露来源的目录使用联网检查。
+3. `--trace` 从内置的 8 个公开仓库匹配历史文件。用 `--repo 作者/仓库` 可指定其他候选仓库，可重复传入。只匹配入口文件、旧路径或存在多个来源的项目不会直接判为可更新。完整文件匹配只代表内容等价，不证明原始下载来源。
+4. 手动复制的技能也可在技能根目录的 `.skill-watch.json` 登记。请填安装时的真实提交，不能用最新版本代替。无法追溯来源的技能会跳过。
+5. `update` 表示上游领先于对比基准且目录有变动。`different` 表示存在差异，新旧关系待核实。`current` 代表对比基准与上游一致。检查不会覆盖本地改动。
+6. 首次使用可先运行 `--offline --trace` 预览来源。联网检查会向 GitHub 发送仓库名和提交标识，不上传技能文件。请勿在不愿披露来源的目录使用联网检查。

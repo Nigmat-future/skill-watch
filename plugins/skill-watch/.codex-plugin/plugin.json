@@ -1,6 +1,6 @@
 {
   "name": "skill-watch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Compare installed skill trees with their GitHub sources and report verified updates.",
   "author": { "name": "Nigmat-future", "url": "https://github.com/Nigmat-future" },
   "homepage": "https://github.com/Nigmat-future/skill-watch",
@@ -9,7 +9,7 @@
   "interface": {
     "displayName": "Skill Watch",
     "shortDescription": "Check for skill updates",
-    "longDescription": "For developers who install agent skills from GitHub. Compare recorded skill directories with upstream commits, review differences and identify installations without reliable source information. Requires local Python 3.9+ and Git for clones. Checks public GitHub metadata without installing updates or scheduling anything on its own.",
+    "longDescription": "Compare installed agent skills with GitHub. Trace copied skills against public Git history using local file fingerprints, distinguish inferred sources from recorded installations, and review changes before updating. Requires local Python 3.9+ and Git for clones and tracing. No automatic installation or scheduling.",
     "developerName": "Nigmat-future",
     "category": "Developer Tools",
     "capabilities": [],

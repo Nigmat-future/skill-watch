@@ -1,5 +1,6 @@
 """Run with python -B test_check.py. No network or existing installations needed."""
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).parent / "plugins/skill-watch/skills/skill-watch/scripts"))
 from check import check, discover
+from provenance import trace
 
 OLD, NEW, A, B = (char * 40 for char in "1234")
 REPO = "example/tools"
@@ -27,6 +29,53 @@ def api(repo, route):
 
 
 class Checks(unittest.TestCase):
+    def test_trace_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "upstream"
+            local = Path(tmp) / "copy"
+            local.mkdir()
+            repo.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", str(repo), "-c", "user.name=Test", "-c",
+                     "user.email=test@example.org", "-c", "core.autocrlf=false",
+                     "-c", "commit.gpgsign=false", *args]).strip().decode()
+
+            git("init", "-q")
+            skill = repo / "skills/demo"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_bytes(b"demo\n")
+            (local / "SKILL.md").write_bytes(b"demo\r\n")
+            for folder in [skill, local]:
+                (folder / "asset").write_bytes(b"\x00old")
+            git("add", ".")
+            git("commit", "-qm", "initial")
+            first = git("rev-parse", "HEAD")
+            errors = []
+
+            def scan(*names):
+                mirrors = {name: repo for name in names or [REPO]}
+                return trace([local], mirrors, errors, mirrors)
+
+            self.assertEqual(scan()[0][0]["status"], "current")
+            (skill / "asset").write_bytes(b"\x00new")
+            git("commit", "-qam", "only asset changed")
+            found, pending = scan()
+            self.assertFalse(pending)
+            self.assertEqual(found[0]["status"], "update")
+            self.assertEqual(found[0]["baseline"], first)
+            self.assertEqual(scan(REPO, "example/fork")[1][0]["reason"], "ambiguous")
+            (local / "asset").write_bytes(b"\x00custom")
+            self.assertEqual(scan()[1][0]["reason"], "partial")
+            (local / "asset").write_bytes(b"\x00old")
+            (skill / "SKILL.md").unlink()
+            git("commit", "-qam", "retire skill")
+            self.assertEqual(scan()[1][0]["reason"], "historical")
+            (local / "SKILL.md").write_bytes(b"unrelated")
+            self.assertEqual(scan(), ([], []))
+            self.assertEqual(errors, [])
+
     def test_discovery_and_manual_mapping(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / ".agents/skills"
