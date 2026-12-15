@@ -1,0 +1,4 @@
+interface:
+  display_name: "Skill Watch"
+  short_description: "Check installed skills for GitHub updates"
+  default_prompt: "Use $skill-watch to check my installed skills for GitHub updates and flag any gaps."
